@@ -21,7 +21,12 @@ const patientUuid = 'patient-1';
 const chartContext: OmnibarContext = { scope: 'patient', patientUuid, locale: 'en' };
 const underPrint: OmnibarContext = { ...chartContext, command: { id: 'print' } };
 
-function visit(uuid: string, startDatetime: string, stopDatetime: string | null, visitType = 'Facility Visit') {
+function visit(
+  uuid: string,
+  startDatetime: string | undefined,
+  stopDatetime: string | null,
+  visitType = 'Facility Visit',
+) {
   return { uuid, startDatetime, stopDatetime, visitType: { uuid: 'type', display: visitType } } as unknown as Visit;
 }
 
@@ -29,10 +34,13 @@ const active = visit('active', '2026-09-29T09:49:00.000+0000', null);
 const septemberVisit = visit('sep', '2026-09-15T07:00:00.000+0000', '2026-09-15T08:30:00.000+0000');
 const augustVisit = visit('aug', '2026-08-05T06:00:00.000+0000', '2026-08-05T07:15:00.000+0000', 'OPD / Triage');
 
-function visitsReturn(results: Array<Visit>, rest: object = {}) {
-  return { data: { data: { results } }, error: undefined, isLoading: false, ...rest } as unknown as ReturnType<
-    typeof useOpenmrsSWR
-  >;
+function visitsReturn(results: Array<Visit>, rest: object = {}, totalCount = results.length) {
+  return {
+    data: { data: { results, totalCount } },
+    error: undefined,
+    isLoading: false,
+    ...rest,
+  } as unknown as ReturnType<typeof useOpenmrsSWR>;
 }
 
 function reportFor(query: string, context: OmnibarContext = underPrint) {
@@ -55,6 +63,7 @@ describe('readPrintRequest', () => {
     ['summary', true, { listVisits: true, earlierOnly: false }],
     ['the last visit', true, { listVisits: true, earlierOnly: true }],
     ['previous', true, { listVisits: true, earlierOnly: true }],
+    ['recent', true, { listVisits: true, earlierOnly: false }],
     ['sticker', true, 'nothing'],
     ['lab results', true, 'nothing'],
     ['print', false, { listVisits: false, earlierOnly: false }],
@@ -93,6 +102,28 @@ describe('PrintOmnibarProvider', () => {
     reportFor('');
 
     expect(mockUseOpenmrsSWR).toHaveBeenLastCalledWith(expect.stringContaining(`/visit?patient=${patientUuid}&`));
+    expect(mockUseOpenmrsSWR).toHaveBeenLastCalledWith(expect.stringContaining(`&limit=${maxVisitRows + 1}&`));
+    expect(mockUseOpenmrsSWR).toHaveBeenLastCalledWith(expect.stringContaining('&totalCount=true'));
+  });
+
+  it('puts the active visit first even when an ended visit started later', () => {
+    const enteredLater = visit('later', '2026-10-20T08:00:00.000+0000', '2026-10-20T09:00:00.000+0000');
+    mockUseOpenmrsSWR.mockReturnValue(visitsReturn([enteredLater, active]));
+
+    expect(reportFor('').results.map((result) => result.id)).toEqual(['visit-summary:active']);
+  });
+
+  it('says "Visit" for a visit without a type, and lists a visit without a readable start without a date', () => {
+    const untyped = { ...septemberVisit, uuid: 'untyped', visitType: undefined } as unknown as Visit;
+    const undated = visit('undated', undefined, '2026-08-01T09:00:00.000+0000');
+    const garbled = visit('garbled', 'not a date', null);
+    mockUseOpenmrsSWR.mockReturnValue(visitsReturn([untyped, undated, garbled]));
+
+    expect(reportFor('visits').results.map((result) => result.subtitle)).toEqual([
+      'Active visit · Facility Visit',
+      expect.stringMatching(/^Visit · /),
+      'Facility Visit',
+    ]);
   });
 
   it("offers the last visit's summary when none is active", () => {
@@ -122,32 +153,58 @@ describe('PrintOmnibarProvider', () => {
     expect(report.results.map((result) => result.id)).toEqual(['visit-summary:sep', 'visit-summary:aug']);
   });
 
-  it(`lists at most ${maxVisitRows} visits`, () => {
+  it(`lists at most ${maxVisitRows} visits, then says how many more are on the Visits page`, () => {
     const many = Array.from({ length: maxVisitRows + 1 }, (_, i) =>
       visit(`v${i}`, `2026-0${i + 1}-01T08:00:00.000+0000`, `2026-0${i + 1}-01T09:00:00.000+0000`),
     );
-    mockUseOpenmrsSWR.mockReturnValue(visitsReturn(many));
+    // The server sends the latest six and says there are nine
+    mockUseOpenmrsSWR.mockReturnValue(visitsReturn(many, {}, 9));
 
-    expect(reportFor('visits').results).toHaveLength(maxVisitRows);
+    const { results } = reportFor('visits');
+    expect(results).toHaveLength(maxVisitRows + 1);
+    expect(results.at(-1)).toEqual({
+      id: 'more-visits',
+      title: '4 more on the Visits page',
+      subtitle: 'Open the Visits page',
+      target: { type: 'navigate', to: `\${openmrsSpaBase}/patient/${patientUuid}/chart/visits` },
+    });
   });
 
-  it('says there is no visit to summarise, and opens the Visits page, when the patient has none', () => {
+  it('counts the visits not listed for "last visit" without the active one', () => {
+    const ended = Array.from({ length: maxVisitRows }, (_, i) =>
+      visit(`v${i}`, `2026-0${i + 1}-01T08:00:00.000+0000`, `2026-0${i + 1}-01T09:00:00.000+0000`),
+    );
+    mockUseOpenmrsSWR.mockReturnValue(visitsReturn([active, ...ended], {}, 8));
+
+    expect(reportFor('last visit').results.at(-1).title).toBe('2 more on the Visits page');
+  });
+
+  it('adds no "more" row when every visit is listed, or for /print alone', () => {
+    expect(reportFor('visits').results.map((result) => result.id)).not.toContain('more-visits');
+
+    mockUseOpenmrsSWR.mockReturnValue(visitsReturn([active, septemberVisit], {}, 9));
+    expect(reportFor('').results.map((result) => result.id)).toEqual(['visit-summary:active']);
+  });
+
+  it('says there is no visit to summarize, and opens the Visits page, when the patient has none', () => {
     mockUseOpenmrsSWR.mockReturnValue(visitsReturn([]));
 
     expect(reportFor('').results).toEqual([
       {
-        id: 'no-visit-to-summarise',
-        title: 'No visit to summarise',
+        id: 'no-visit-to-summarize',
+        title: 'No visit to summarize',
         subtitle: 'Open the Visits page',
         target: { type: 'navigate', to: `\${openmrsSpaBase}/patient/${patientUuid}/chart/visits` },
       },
     ]);
   });
 
-  it('says there is no visit to summarise for "last visit" when only the active visit exists', () => {
+  it('says there is no visit to summarize for "last visit" when only the active visit exists', () => {
     mockUseOpenmrsSWR.mockReturnValue(visitsReturn([active]));
 
-    expect(reportFor('last visit').results.map((result) => result.id)).toEqual(['no-visit-to-summarise']);
+    expect(reportFor('last visit').results.map((result) => [result.id, result.title])).toEqual([
+      ['no-visit-to-summarize', 'No ended visit to summarize'],
+    ]);
   });
 
   it('lists nothing, and asks the server nothing, for something it cannot print yet', () => {

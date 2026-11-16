@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { formatDate, parseDate } from '@openmrs/esm-framework';
-import { type Order, usePatientOrders } from '@openmrs/esm-patient-common-lib';
+import { formatDate, parseDate, restBaseUrl, useOpenmrsFetchAll } from '@openmrs/esm-framework';
+import { careSettingUuid, type Order } from '@openmrs/esm-patient-common-lib';
 import { isServerUnreachable, type OmnibarProviderProps, type OmnibarResult } from '../omnibar-contract';
 import { ORDER_TYPES } from '../constants/order-types';
 
@@ -57,11 +57,29 @@ export function readLabPrintRequest(query: string, underPrintCommand: boolean): 
 
 const testName = (order: Order) => order.concept?.display ?? order.display ?? '';
 
-/** Whether every word starts a word of the test's name, ignoring case and accents. */
+const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+/** Scripts written without spaces between words, where a test's whole name reads as one word. */
+const unspacedScript =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+
+/**
+ * Whether every word typed starts a word of the test's name, ignoring case and accents: "haem" for
+ * Haemoglobin, "alk phos" for Alkaline phosphatase. In a script without spaces, such as Chinese, it may
+ * come anywhere in the name: "红蛋白" for 血红蛋白. As /renew matches drug names.
+ */
 export function testMatches(order: Order, words: Array<string>) {
-  const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-  const nameWords = fold(testName(order)).split(/[^\p{L}\p{N}]+/u);
-  return words.every((word) => nameWords.some((nameWord) => nameWord.startsWith(fold(word))));
+  const wordsOf = (text: string) =>
+    fold(text)
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter(Boolean);
+  const nameWords = wordsOf(testName(order));
+  // Typed words are split as the name is, so "na/k" matches "Na / K ratio"
+  return wordsOf(words.join(' ')).every((typed) =>
+    nameWords.some(
+      (nameWord) => nameWord.startsWith(typed) || (unspacedScript.test(typed) && nameWord.includes(typed)),
+    ),
+  );
 }
 
 export interface LabResultsDay {
@@ -78,6 +96,8 @@ export function completedLabDays(orders: Array<Order> | null): Array<LabResultsD
   const days = new Map<string, Array<Order>>();
   (orders ?? [])
     .filter((order) => order.type === ORDER_TYPES.TEST_ORDER && order.fulfillerStatus === 'COMPLETED')
+    // An order is always activated, so one without a readable date is left out rather than grouped as "NaN"
+    .filter((order) => order.dateActivated && !Number.isNaN(parseDate(order.dateActivated).getTime()))
     .sort((a, b) => parseDate(b.dateActivated).getTime() - parseDate(a.dateActivated).getTime())
     .forEach((order) => {
       const activated = parseDate(order.dateActivated);
@@ -87,6 +107,24 @@ export function completedLabDays(orders: Array<Order> | null): Array<LabResultsD
       days.set(day, [...(days.get(day) ?? []), order]);
     });
   return [...days].map(([day, dayOrders]) => ({ day, orders: dayOrders }));
+}
+
+/** Only what the print dialog reads from each order, rather than the whole patient with every order. */
+const labOrderRepresentation =
+  'custom:(uuid,orderNumber,fulfillerStatus,dateActivated,concept:(uuid,display,name:(display)),encounter:(uuid),' +
+  'orderType:(uuid,display),patient:(uuid,person:(display,age,gender)))';
+
+/**
+ * All of the patient's orders, every page of them. The server returns orders oldest first, 50 to a page by
+ * default, so reading only the first page would leave out the latest results.
+ */
+function usePatientOrdersForPrinting(patientUuid: string | null) {
+  return useOpenmrsFetchAll<Order>(
+    patientUuid
+      ? `${restBaseUrl}/order?patient=${patientUuid}&careSetting=${careSettingUuid}&status=any` +
+          `&excludeDiscontinueOrders=true&limit=100&v=${labOrderRepresentation}`
+      : null,
+  );
 }
 
 /**
@@ -105,7 +143,7 @@ const PrintLabResultsOmnibarProvider: React.FC<OmnibarProviderProps> = ({ query,
     () => (patientUuid ? readLabPrintRequest(query, context.command?.id === 'print') : null),
     [patientUuid, query, context.command?.id],
   );
-  const { data: orders, isLoading, error } = usePatientOrders(request ? patientUuid : null, 'any');
+  const { data: orders, isLoading, error } = usePatientOrdersForPrinting(request ? patientUuid : null);
   const title = t('omnibarPrintLabResultsGroup', 'Lab results');
 
   useEffect(() => {
@@ -143,31 +181,47 @@ const PrintLabResultsOmnibarProvider: React.FC<OmnibarProviderProps> = ({ query,
         orders: dayOrders.filter((order) => testMatches(order, request.testWords)),
       }))
       .filter(({ orders: dayOrders }) => dayOrders.length > 0);
-    const results: Array<OmnibarResult> = days
-      .slice(0, request.namesLabs || request.testWords.length ? maxDayRows : 1)
-      .map(({ day, orders: dayOrders }) => ({
-        id: `lab-results:${day}`,
-        title: t('omnibarPrintLabResults', 'Print lab results'),
-        subtitle: t('omnibarLabResultsDaySubtitle', '{{date}} · {{tests}}', {
-          date: formatDate(parseDate(dayOrders[0].dateActivated), { time: false }),
-          tests: testList(dayOrders),
-          interpolation: plainText,
-        }),
-        // The Laboratory app's own print dialog; the host checks that patientUuid is the chart's patient
-        target: {
-          type: 'modal',
-          modalName: 'print-lab-results-modal',
-          modalProps: { orders: dayOrders, patientUuid },
-        },
-      }));
-    // Asked for lab results by name and there are none: say so, as /pending does, rather than leave the
-    // bar's "Nothing matches". Under "/print" alone, or for other words, there is nothing to say.
-    if (!results.length && request.namesLabs && !request.testWords.length) {
+    const resultsPage = { type: 'navigate' as const, to: `\${openmrsSpaBase}/patient/${patientUuid}/chart/results` };
+    // Naming lab results or a test lists several days; "/print" alone offers the latest
+    const listsDays = request.namesLabs || request.testWords.length > 0;
+    const shown = days.slice(0, listsDays ? maxDayRows : 1);
+    const results: Array<OmnibarResult> = shown.map(({ day, orders: dayOrders }) => ({
+      id: `lab-results:${day}`,
+      title: t('omnibarPrintLabResults', 'Print lab results'),
+      subtitle: t('omnibarLabResultsDaySubtitle', '{{date}} · {{tests}}', {
+        date: formatDate(parseDate(dayOrders[0].dateActivated), { time: false }),
+        tests: testList(dayOrders),
+        interpolation: plainText,
+      }),
+      // The Laboratory app's own print dialog; the host checks that patientUuid is the chart's patient
+      target: {
+        type: 'modal',
+        modalName: 'print-lab-results-modal',
+        modalProps: { orders: dayOrders, patientUuid },
+      },
+    }));
+    // Asked for lab results by name and there are none, or none match: say so, as /renew does, rather than
+    // leave the bar's "Nothing matches". Under "/print" alone, or for words that name something else
+    // ("/print visit summary"), there is nothing to say.
+    const term = request.testWords.join(' ');
+    if (!results.length && request.namesLabs) {
       results.push({
         id: 'no-lab-results',
-        title: t('omnibarNoLabResultsToPrint', 'No lab results to print'),
+        title: term
+          ? t('omnibarNoLabResultsMatch', 'No lab results match "{{term}}"', { term, interpolation: plainText })
+          : t('omnibarNoLabResultsToPrint', 'No lab results to print'),
         subtitle: t('omnibarOpenResultsPage', 'Open the Results page'),
-        target: { type: 'navigate', to: `\${openmrsSpaBase}/patient/${patientUuid}/chart/results` },
+        target: resultsPage,
+      });
+    } else if (listsDays && days.length > shown.length) {
+      // Say how many days aren't listed, rather than cut the list silently
+      results.push({
+        id: 'more-lab-results',
+        title: t('omnibarMoreLabResultDays', '{{count}} more on the Results page', {
+          count: days.length - shown.length,
+        }),
+        subtitle: t('omnibarOpenResultsPage', 'Open the Results page'),
+        target: resultsPage,
       });
     }
     report({ query, title, status: 'ready', results });

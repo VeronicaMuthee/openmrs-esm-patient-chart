@@ -23,7 +23,7 @@
       "name": "print-omnibar-provider",
       "slot": "omnibar-providers-slot",
       "component": "printOmnibarProvider",
-      "privileges": ["App: Can generate a Visit Summary"],
+      "privileges": ["App: Can generate a Visit Summary", "Get Visits"],
       "meta": {
         "lane": "navigate",
         "scopes": ["patient"],
@@ -31,10 +31,7 @@
         "contract": 1,
         "defaultInChart": true,
         "skipIdentifierQueries": true,
-        "command": {
-          "id": "print",
-          "aliases": ["print", "printout"]
-        }
+        "command": { "id": "print", "aliases": ["print", "printout"] }
       }
     }
   ],

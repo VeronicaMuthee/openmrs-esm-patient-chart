@@ -2,6 +2,7 @@
   "download": "Download",
   "generatingVisitSummary": "Generating visit summary",
   "omnibarActiveVisitSubtitle": "Active visit · {{visitType}} · started {{startDate}}",
+  "omnibarActiveVisitUndatedSubtitle": "Active visit · {{visitType}}",
   "omnibarCommand": {
     "print": {
       "aliases": "print, printout",
@@ -11,7 +12,11 @@
     }
   },
   "omnibarEndedVisitSubtitle": "{{visitType}} · {{startDate}}",
-  "omnibarNoVisitToSummarise": "No visit to summarise",
+  "omnibarEndedVisitUndatedSubtitle": "{{visitType}}",
+  "omnibarMoreVisits_one": "{{count}} more on the Visits page",
+  "omnibarMoreVisits_other": "{{count}} more on the Visits page",
+  "omnibarNoEndedVisitToSummarize": "No ended visit to summarize",
+  "omnibarNoVisitToSummarize": "No visit to summarize",
   "omnibarOpenVisitsPage": "Open the Visits page",
   "omnibarVisit": "Visit",
   "omnibarVisitSummaryGroup": "Visit summary",

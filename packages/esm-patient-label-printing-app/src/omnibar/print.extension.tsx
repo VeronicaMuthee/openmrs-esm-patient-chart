@@ -16,8 +16,8 @@ const plainText = { escapeValue: false };
 
 const printWords = ['print', 'printout'];
 const fillerWords = ['a', 'an', 'the', 'for', 'of', 'this', 'my'];
-const visitSummaryWords = ['visit', 'visits', 'summary', 'summaries', 'summarise', 'summarize'];
-const earlierWords = ['last', 'previous', 'past', 'earlier', 'recent', 'older'];
+const visitSummaryWords = ['visit', 'visits', 'summary', 'summaries', 'summarise', 'summarize', 'recent'];
+const earlierWords = ['last', 'previous', 'past', 'earlier', 'older'];
 
 /** The most visits a list shows, so the bar stays short; the Visits page has the rest. */
 export const maxVisitRows = 5;
@@ -60,25 +60,34 @@ export function readPrintRequest(query: string, underPrintCommand: boolean): Pri
   return { listVisits, earlierOnly };
 }
 
+/** A visit's start, or null when it has none or it can't be read, so a bad record never breaks the list. */
+function startOf(visit: Visit) {
+  const start = visit.startDatetime ? parseDate(visit.startDatetime) : null;
+  return start && !Number.isNaN(start.getTime()) ? start : null;
+}
+
 const visitRepresentation = 'custom:(uuid,visitType:(uuid,display),startDatetime,stopDatetime)';
 
-/** The patient's latest visits: the active one first, then newest first, as the Visits page lists them. */
+/**
+ * The patient's latest visits: the active one first, then newest first, as the Visits page lists them,
+ * and how many visits they have in all.
+ */
 function useRecentVisits(patientUuid: string | null) {
   const url = patientUuid
-    ? `${restBaseUrl}/visit?patient=${patientUuid}&v=${visitRepresentation}&limit=${maxVisitRows + 1}`
+    ? `${restBaseUrl}/visit?patient=${patientUuid}&v=${visitRepresentation}&limit=${maxVisitRows + 1}&totalCount=true`
     : null;
-  const { data, error, isLoading } = useOpenmrsSWR<{ results: Array<Visit> }>(url);
+  const { data, error, isLoading } = useOpenmrsSWR<{ results: Array<Visit>; totalCount?: number }>(url);
   const visits = useMemo(
     () =>
       // Active first, so "/print" alone offers it, then the latest start first
       [...(data?.data?.results ?? [])].sort(
         (a, b) =>
           Number(Boolean(a.stopDatetime)) - Number(Boolean(b.stopDatetime)) ||
-          parseDate(b.startDatetime).getTime() - parseDate(a.startDatetime).getTime(),
+          (startOf(b)?.getTime() ?? 0) - (startOf(a)?.getTime() ?? 0),
       ),
     [data],
   );
-  return { visits, error, isLoading };
+  return { visits, totalCount: data?.data?.totalCount ?? visits.length, error, isLoading };
 }
 
 /**
@@ -104,7 +113,7 @@ const PrintOmnibarProvider: React.FC<OmnibarProviderProps> = ({ query, context, 
     [patientUuid, query, context.command?.id],
   );
   const wantsVisits = request !== null && request !== 'nothing';
-  const { visits, error, isLoading } = useRecentVisits(wantsVisits ? patientUuid : null);
+  const { visits, totalCount, error, isLoading } = useRecentVisits(wantsVisits ? patientUuid : null);
   const title = t('omnibarVisitSummaryGroup', 'Visit summary');
 
   useEffect(() => {
@@ -130,20 +139,32 @@ const PrintOmnibarProvider: React.FC<OmnibarProviderProps> = ({ query, context, 
       return;
     }
 
+    const visitsPage = { type: 'navigate' as const, to: `\${openmrsSpaBase}/patient/${patientUuid}/chart/visits` };
     const candidates = request.earlierOnly ? visits.filter((visit) => visit.stopDatetime) : visits;
     const shown = candidates.slice(0, request.listVisits ? maxVisitRows : 1);
+    // Only the latest few are fetched, so count the rest from the server's total. An active visit left out
+    // for "last visit" isn't one of them.
+    const activeLeftOut = request.earlierOnly && visits.some((visit) => !visit.stopDatetime) ? 1 : 0;
+    const moreVisits = Math.max(0, totalCount - activeLeftOut - shown.length);
     const results: Array<OmnibarResult> = shown.map((visit) => {
+      const start = startOf(visit);
       const details = {
-        visitType: visit.visitType?.display ?? t('omnibarVisit', 'Visit'),
-        startDate: formatDatetime(parseDate(visit.startDatetime)),
+        visitType: visit.visitType?.display || t('omnibarVisit', 'Visit'),
+        startDate: start ? formatDatetime(start) : '',
         interpolation: plainText,
       };
+      // A visit without a readable start is still listed, without a date
+      const subtitle = visit.stopDatetime
+        ? start
+          ? t('omnibarEndedVisitSubtitle', '{{visitType}} · {{startDate}}', details)
+          : t('omnibarEndedVisitUndatedSubtitle', '{{visitType}}', details)
+        : start
+          ? t('omnibarActiveVisitSubtitle', 'Active visit · {{visitType}} · started {{startDate}}', details)
+          : t('omnibarActiveVisitUndatedSubtitle', 'Active visit · {{visitType}}', details);
       return {
         id: `visit-summary:${visit.uuid}`,
         title: t('printVisitSummary', 'Print visit summary'),
-        subtitle: visit.stopDatetime
-          ? t('omnibarEndedVisitSubtitle', '{{visitType}} · {{startDate}}', details)
-          : t('omnibarActiveVisitSubtitle', 'Active visit · {{visitType}} · started {{startDate}}', details),
+        subtitle,
         // The Visits page's own preview dialog; the host checks that patientUuid is the chart's patient
         target: {
           type: 'modal',
@@ -154,14 +175,24 @@ const PrintOmnibarProvider: React.FC<OmnibarProviderProps> = ({ query, context, 
     });
     if (!results.length) {
       results.push({
-        id: 'no-visit-to-summarise',
-        title: t('omnibarNoVisitToSummarise', 'No visit to summarise'),
+        id: 'no-visit-to-summarize',
+        title: request.earlierOnly
+          ? t('omnibarNoEndedVisitToSummarize', 'No ended visit to summarize')
+          : t('omnibarNoVisitToSummarize', 'No visit to summarize'),
         subtitle: t('omnibarOpenVisitsPage', 'Open the Visits page'),
-        target: { type: 'navigate', to: `\${openmrsSpaBase}/patient/${patientUuid}/chart/visits` },
+        target: visitsPage,
+      });
+    } else if (request.listVisits && moreVisits > 0) {
+      // Say how many aren't listed, rather than cut the list silently
+      results.push({
+        id: 'more-visits',
+        title: t('omnibarMoreVisits', '{{count}} more on the Visits page', { count: moreVisits }),
+        subtitle: t('omnibarOpenVisitsPage', 'Open the Visits page'),
+        target: visitsPage,
       });
     }
     report({ query, title, status: 'ready', results });
-  }, [request, query, title, report, t, visits, error, isLoading, patientUuid]);
+  }, [request, query, title, report, t, visits, totalCount, error, isLoading, patientUuid]);
 
   return null;
 };

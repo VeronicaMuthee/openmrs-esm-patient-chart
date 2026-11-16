@@ -83,10 +83,7 @@
         "contract": 1,
         "defaultInChart": true,
         "skipIdentifierQueries": true,
-        "command": {
-          "id": "pending",
-          "aliases": ["pending", "unfilled"]
-        }
+        "command": { "id": "pending", "aliases": ["pending", "unfilled"] }
       }
     },
     {
@@ -101,10 +98,7 @@
         "contract": 1,
         "defaultInChart": true,
         "skipIdentifierQueries": true,
-        "command": {
-          "id": "print",
-          "aliases": ["print", "printout"]
-        }
+        "command": { "id": "print", "aliases": ["print", "printout"] }
       }
     }
   ],
