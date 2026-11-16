@@ -18,6 +18,24 @@
       "online": true,
       "offline": true,
       "order": 2
+    },
+    {
+      "name": "print-omnibar-provider",
+      "slot": "omnibar-providers-slot",
+      "component": "printOmnibarProvider",
+      "privileges": ["App: Can generate a Visit Summary"],
+      "meta": {
+        "lane": "navigate",
+        "scopes": ["patient"],
+        "order": 10,
+        "contract": 1,
+        "defaultInChart": true,
+        "skipIdentifierQueries": true,
+        "command": {
+          "id": "print",
+          "aliases": ["print", "printout"]
+        }
+      }
     }
   ],
   "modals": [

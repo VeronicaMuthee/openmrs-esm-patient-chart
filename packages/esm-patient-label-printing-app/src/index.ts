@@ -1,5 +1,6 @@
 import { defineConfigSchema, getAsyncLifecycle } from '@openmrs/esm-framework';
 import { configSchema } from './config-schema';
+import { withProviderBoundary } from './omnibar-contract';
 
 const moduleName = '@openmrs/esm-patient-label-printing-app';
 
@@ -31,4 +32,13 @@ export const printVisitSummaryModal = getAsyncLifecycle(
     featureName: 'print-visit-summary-modal',
     moduleName,
   },
+);
+
+// Loaded only when the omnibar mounts its providers, and wrapped so a failure stays in its own group
+export const printOmnibarProvider = getAsyncLifecycle(
+  () =>
+    import('./omnibar/print.extension').then(({ default: Provider }) => ({
+      default: withProviderBoundary(Provider, 'print-omnibar-provider'),
+    })),
+  { featureName: 'print-omnibar-provider', moduleName },
 );
