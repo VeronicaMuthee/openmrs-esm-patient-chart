@@ -3,9 +3,10 @@ import { useTranslation } from 'react-i18next';
 import { formatDatetime, parseDate, restBaseUrl, useOpenmrsSWR, type Visit } from '@openmrs/esm-framework';
 import { isServerUnreachable, type OmnibarProviderProps, type OmnibarResult } from '../omnibar-contract';
 
-/* The omnibar reads the /print command's texts from this module's translations:
+/* The omnibar reads the /print command's texts from this module's translations, merged with other
+ * modules' (the first module's label and description are used, so they don't name what this one prints):
  * t('omnibarCommand.print.label', 'Print')
- * t('omnibarCommand.print.description', 'Print a visit summary for this patient')
+ * t('omnibarCommand.print.description', 'Print a document for this patient')
  * t('omnibarCommand.print.aliases', 'print, printout')
  * t('omnibarCommand.print.examples', 'visit summary, last visit')
  */
@@ -90,7 +91,8 @@ function useRecentVisits(patientUuid: string | null) {
  * visit summary lists the latest few visits, active first; "last" or "previous" lists only visits that
  * have ended.
  *
- * Not offered yet, because the chart has no dialog for them to open and a result can't act by itself:
+ * Lab results are offered by the orders app's provider for the same command. Not offered yet, because the
+ * chart has no dialog for them to open and a result can't act by itself:
  * the identifier sticker (the banner's menu item sends the PDF straight to the browser's print dialog)
  * and encounter printing (downloads a PDF straight away).
  */
@@ -103,7 +105,7 @@ const PrintOmnibarProvider: React.FC<OmnibarProviderProps> = ({ query, context, 
   );
   const wantsVisits = request !== null && request !== 'nothing';
   const { visits, error, isLoading } = useRecentVisits(wantsVisits ? patientUuid : null);
-  const title = t('omnibarPrintGroup', 'Print');
+  const title = t('omnibarVisitSummaryGroup', 'Visit summary');
 
   useEffect(() => {
     if (!request) {

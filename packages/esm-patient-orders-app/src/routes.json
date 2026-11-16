@@ -83,7 +83,28 @@
         "contract": 1,
         "defaultInChart": true,
         "skipIdentifierQueries": true,
-        "command": { "id": "pending", "aliases": ["pending", "unfilled"] }
+        "command": {
+          "id": "pending",
+          "aliases": ["pending", "unfilled"]
+        }
+      }
+    },
+    {
+      "name": "print-lab-results-omnibar-provider",
+      "slot": "omnibar-providers-slot",
+      "component": "printLabResultsOmnibarProvider",
+      "privileges": ["Get Orders"],
+      "meta": {
+        "lane": "navigate",
+        "scopes": ["patient"],
+        "order": 11,
+        "contract": 1,
+        "defaultInChart": true,
+        "skipIdentifierQueries": true,
+        "command": {
+          "id": "print",
+          "aliases": ["print", "printout"]
+        }
       }
     }
   ],

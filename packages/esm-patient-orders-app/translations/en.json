@@ -61,23 +61,36 @@
   "noResultsForTestTypeSearch": "No results to display for \"{{searchTerm}}\"",
   "notApplicable": "N/A",
   "noTestData": "No test data available",
+  "omnibarAndMoreTests_one": "{{names}} and {{count}} more",
+  "omnibarAndMoreTests_other": "{{names}} and {{count}} more",
   "omnibarCommand": {
     "pending": {
       "aliases": "pending, unfilled",
       "description": "Lab orders not yet completed for this patient",
       "examples": "labs",
       "label": "Pending"
+    },
+    "print": {
+      "aliases": "print, printout",
+      "description": "Print a document for this patient",
+      "examples": "lab results",
+      "label": "Print"
     }
   },
+  "omnibarLabResultsDaySubtitle": "{{date}} · {{tests}}",
   "omnibarLabStatusException": "Exception",
   "omnibarLabStatusInProgress": "In progress",
   "omnibarLabStatusNotReceived": "Not yet received",
   "omnibarLabStatusOnHold": "On hold",
   "omnibarLabStatusReceived": "Received",
+  "omnibarNoLabResultsToPrint": "No lab results to print",
   "omnibarNoPendingLabs": "No pending lab orders",
   "omnibarOpenOrdersPage": "Open the Orders page",
+  "omnibarOpenResultsPage": "Open the Results page",
   "omnibarOrderedOn": "Ordered {{date}}",
   "omnibarPendingLabsGroup": "Pending lab orders",
+  "omnibarPrintLabResults": "Print lab results",
+  "omnibarPrintLabResultsGroup": "Lab results",
   "omnibarStat": "STAT",
   "onDate": "on",
   "or": "or",

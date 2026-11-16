@@ -78,7 +78,7 @@ describe('PrintOmnibarProvider', () => {
     const report = reportFor('');
 
     expect(report.status).toBe('ready');
-    expect(report.title).toBe('Print');
+    expect(report.title).toBe('Visit summary');
     expect(report.results).toEqual([
       {
         id: 'visit-summary:active',
@@ -153,7 +153,7 @@ describe('PrintOmnibarProvider', () => {
   it('lists nothing, and asks the server nothing, for something it cannot print yet', () => {
     const report = reportFor('sticker');
 
-    expect(report).toEqual({ query: 'sticker', title: 'Print', status: 'ready', results: [] });
+    expect(report).toEqual({ query: 'sticker', title: 'Visit summary', status: 'ready', results: [] });
     expect(mockUseOpenmrsSWR).toHaveBeenLastCalledWith(null);
   });
 
@@ -178,7 +178,7 @@ describe('PrintOmnibarProvider', () => {
 
     expect(reportFor('')).toEqual({
       query: '',
-      title: 'Print',
+      title: 'Visit summary',
       status: 'error',
       detail: { state: 'unavailable' },
     });

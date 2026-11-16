@@ -5,7 +5,7 @@
   "omnibarCommand": {
     "print": {
       "aliases": "print, printout",
-      "description": "Print a visit summary for this patient",
+      "description": "Print a document for this patient",
       "examples": "visit summary, last visit",
       "label": "Print"
     }
@@ -13,8 +13,8 @@
   "omnibarEndedVisitSubtitle": "{{visitType}} · {{startDate}}",
   "omnibarNoVisitToSummarise": "No visit to summarise",
   "omnibarOpenVisitsPage": "Open the Visits page",
-  "omnibarPrintGroup": "Print",
   "omnibarVisit": "Visit",
+  "omnibarVisitSummaryGroup": "Visit summary",
   "patientIdNotFound": "Patient ID not found",
   "printVisitSummary": "Print visit summary",
   "visitSummary": "Visit summary",

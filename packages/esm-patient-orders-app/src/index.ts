@@ -100,3 +100,12 @@ export const pendingLabsOmnibarProvider = getAsyncLifecycle(
     })),
   { featureName: 'pending-labs-omnibar-provider', moduleName },
 );
+
+// Loaded only when the omnibar mounts its providers, and wrapped so a failure stays in its own group
+export const printLabResultsOmnibarProvider = getAsyncLifecycle(
+  () =>
+    import('./omnibar/print-lab-results.extension').then(({ default: Provider }) => ({
+      default: withProviderBoundary(Provider, 'print-lab-results-omnibar-provider'),
+    })),
+  { featureName: 'print-lab-results-omnibar-provider', moduleName },
+);
