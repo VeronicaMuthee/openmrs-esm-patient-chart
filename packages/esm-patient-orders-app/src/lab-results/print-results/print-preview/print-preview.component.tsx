@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import classNames from 'classnames';
 import { useTranslation } from 'react-i18next';
 import {
@@ -26,12 +26,23 @@ import styles from './print-preview.scss';
 interface PrintableReportProps {
   order: Order;
   index: number;
+  /** Told whether the test or its result failed to load, so the dialog can keep it from being printed. */
+  onLoadFailed?: (orderUuid: string, failed: boolean) => void;
 }
 
-const PrintableReport: React.FC<PrintableReportProps> = ({ order, index }) => {
+const PrintableReport: React.FC<PrintableReportProps> = ({ order, index, onLoadFailed }) => {
   const { t } = useTranslation();
-  const { concept, isLoading: isLoadingTestConcepts } = useOrderConceptByUuid(order?.concept?.uuid);
-  const { encounter, isLoading: isLoadingResult } = useLabEncounter(order?.encounter?.uuid);
+  const {
+    concept,
+    isLoading: isLoadingTestConcepts,
+    error: conceptError,
+  } = useOrderConceptByUuid(order?.concept?.uuid);
+  const { encounter, isLoading: isLoadingResult, error: resultError } = useLabEncounter(order?.encounter?.uuid);
+  // A test or result that failed to load would print as an empty table, which reads as "no result"
+  const loadFailed = Boolean(conceptError || resultError);
+  useEffect(() => {
+    onLoadFailed?.(order?.uuid, loadFailed);
+  }, [onLoadFailed, order?.uuid, loadFailed]);
   const patientUuid = encounter?.patient?.uuid;
   const conceptUuids = useMemo(() => getConceptUuids(concept), [concept]);
   const { ranges: referenceRanges, isLoading: isLoadingRanges } = useReferenceRanges(patientUuid, conceptUuids);
@@ -113,6 +124,17 @@ const PrintableReport: React.FC<PrintableReportProps> = ({ order, index }) => {
 
   if (isLoadingTestConcepts || isLoadingResult || isLoadingRanges) {
     return <DataTableSkeleton role="progressbar" zebra />;
+  }
+
+  if (loadFailed) {
+    return (
+      <div className={styles.error} role="alert">
+        {t('resultCouldNotLoad', '{{test}}: this result couldn’t be loaded', {
+          test: order?.concept?.display ?? order?.orderNumber,
+          interpolation: { escapeValue: false },
+        })}
+      </div>
+    );
   }
 
   if (!concept) {

@@ -41,6 +41,7 @@ function labOrder(
     concept: { display: test },
     dateActivated,
     fulfillerStatus: 'COMPLETED',
+    patient: { uuid: patientUuid },
     ...overrides,
   } as Order;
 }
@@ -79,6 +80,12 @@ describe('readLabPrintRequest', () => {
     ['printout tests', false, { namesLabs: true, testWords: [] }],
     ['lab results', false, null],
     ['printer', false, null],
+    ['latest lab results', true, { namesLabs: true, testWords: [], when: 'latest' }],
+    ['last labs', true, { namesLabs: true, testWords: [], when: 'latest' }],
+    ['most recent haem', true, { namesLabs: true, testWords: ['haem'], when: 'latest' }],
+    ['recent labs', true, { namesLabs: true, testWords: [] }],
+    ['lab results today', true, { namesLabs: true, testWords: [], when: 'today' }],
+    ["today's results", true, { namesLabs: true, testWords: [], when: 'today' }],
   ])('reads %j (under /print: %s) as %j', (query, underPrintCommand, expected) => {
     expect(readLabPrintRequest(query, underPrintCommand)).toEqual(expected);
   });
@@ -149,10 +156,45 @@ describe('PrintLabResultsOmnibarProvider', () => {
       {
         id: 'lab-results:2026-11-13',
         title: 'Print lab results',
-        subtitle: expect.stringMatching(/ · Alkaline phosphatase, Haemoglobin$/),
+        subtitle: expect.stringMatching(/^Ordered .+ · Alkaline phosphatase, Haemoglobin$/),
         target: dialogFor([alkPhos, haemoglobin]),
       },
     ]);
+  });
+
+  it('offers only the newest day for "latest lab results", rather than reading "latest" as a test name', () => {
+    expect(reportFor('latest lab results').results.map((result) => result.target)).toEqual([
+      dialogFor([alkPhos, haemoglobin]),
+    ]);
+    expect(reportFor('recent labs').results.map((result) => result.target)).toEqual([
+      dialogFor([alkPhos, haemoglobin]),
+      dialogFor([inr]),
+    ]);
+  });
+
+  it('offers only today\'s results for "today", and says when there are none', () => {
+    expect(reportFor('lab results today').results).toEqual([
+      expect.objectContaining({ id: 'no-lab-results', title: 'No lab results from today to print' }),
+    ]);
+
+    const todays = labOrder('glu', 'Glucose', new Date().toISOString());
+    mockUsePatientOrders.mockReturnValue(ordersReturn([inr, haemoglobin, todays]));
+    expect(reportFor('lab results today').results.map((result) => result.target)).toEqual([dialogFor([todays])]);
+  });
+
+  it("leaves out orders that aren't the chart patient's, as the dialog prints the patient on the orders", () => {
+    const someoneElses = labOrder('other', 'Glucose', '2026-11-14T08:00:00.000+0000', {
+      patient: { uuid: 'another-patient' } as Order['patient'],
+    });
+    mockUsePatientOrders.mockReturnValue(ordersReturn([haemoglobin, someoneElses]));
+
+    expect(reportFor('lab results').results.map((result) => result.target)).toEqual([dialogFor([haemoglobin])]);
+  });
+
+  it('fetches every page again when the bar opens again, so a result on a later page is not missed', () => {
+    reportFor('');
+
+    expect(mockUsePatientOrders.mock.lastCall[1]).toEqual({ swrInfiniteConfig: { revalidateAll: true } });
   });
 
   it("asks for all of this patient's orders, not only active ones", () => {
@@ -270,9 +312,9 @@ describe('PrintLabResultsOmnibarProvider', () => {
 
   it('stays idle, and asks the server nothing, for text that does not start with "print", and outside a chart', () => {
     expect(reportFor('lab results', chartContext).status).toBe('idle');
-    expect(mockUsePatientOrders).toHaveBeenLastCalledWith(null);
+    expect(mockUsePatientOrders.mock.lastCall[0]).toBeNull();
     expect(reportFor('', { scope: 'global', locale: 'en', command: { id: 'print' } }).status).toBe('idle');
-    expect(mockUsePatientOrders).toHaveBeenLastCalledWith(null);
+    expect(mockUsePatientOrders.mock.lastCall[0]).toBeNull();
   });
 
   it('answers plain text that starts with "print"', () => {

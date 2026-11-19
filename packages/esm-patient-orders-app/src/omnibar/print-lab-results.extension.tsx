@@ -17,8 +17,12 @@ import { ORDER_TYPES } from '../constants/order-types';
 const plainText = { escapeValue: false };
 
 const printWords = ['print', 'printout'];
-const fillerWords = ['a', 'an', 'the', 'for', 'of', 'this', 'my'];
+const fillerWords = ['a', 'an', 'the', 'for', 'of', 'this', 'my', 'from', 'recent'];
 const labWords = ['lab', 'labs', 'laboratory', 'result', 'results', 'test', 'tests'];
+/** Words that ask for the newest day only: "/print latest lab results". */
+const latestWords = ['latest', 'last', 'newest', 'most'];
+/** Words that ask for today's results only. */
+const todayWords = ['today', "today's", 'todays'];
 
 /** The most tests a row names before "and 2 more". */
 const maxTestsNamed = 3;
@@ -31,13 +35,16 @@ export interface LabPrintRequest {
   namesLabs: boolean;
   /** Other words, each the start of a word in the test's name, such as "haem" for Haemoglobin. */
   testWords: Array<string>;
+  /** Only the newest day with results ("latest", "last"), or only today's ("today"). */
+  when?: 'latest' | 'today';
 }
 
 /**
  * What a query asks to print, or null when it isn't about printing. Under `/print` it is the whole
- * query; as plain text it must start with "print" ("print lab results"). Words that aren't lab words
- * narrow the tests by name, so "/print visit summary" matches no test and leaves the bar to the visit
- * summary.
+ * query; as plain text it must start with "print" ("print lab results"). "latest" or "last" asks for the
+ * newest day only, "today" for today's results; "recent" asks for nothing more than the list does. Other
+ * words that aren't lab words narrow the tests by name, so "/print visit summary" matches no test and
+ * leaves the bar to the visit summary.
  */
 export function readLabPrintRequest(query: string, underPrintCommand: boolean): LabPrintRequest | null {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -49,9 +56,16 @@ export function readLabPrintRequest(query: string, underPrintCommand: boolean): 
   }
   const isLabWord = (word: string) => labWords.some((labWord) => labWord.startsWith(word)) && word.length >= 2;
   const meaningful = words.filter((word) => !fillerWords.includes(word));
+  const when = meaningful.some((word) => todayWords.includes(word))
+    ? 'today'
+    : meaningful.some((word) => latestWords.includes(word))
+      ? 'latest'
+      : undefined;
+  const asked = meaningful.filter((word) => !latestWords.includes(word) && !todayWords.includes(word));
   return {
-    namesLabs: meaningful.some(isLabWord),
-    testWords: meaningful.filter((word) => !isLabWord(word)),
+    namesLabs: asked.some(isLabWord) || Boolean(when),
+    testWords: asked.filter((word) => !isLabWord(word)),
+    ...(when && { when }),
   };
 }
 
@@ -88,6 +102,13 @@ export interface LabResultsDay {
   orders: Array<Order>;
 }
 
+/** A date as YYYY-MM-DD in the browser's time zone. */
+function localDay(date: Date): string {
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
+    .map((part) => String(part).padStart(2, '0'))
+    .join('-');
+}
+
 /**
  * The patient's completed lab orders, as the Laboratory app passes them to the same dialog, grouped by the
  * day they were ordered, newest day first.
@@ -100,10 +121,7 @@ export function completedLabDays(orders: Array<Order> | null): Array<LabResultsD
     .filter((order) => order.dateActivated && !Number.isNaN(parseDate(order.dateActivated).getTime()))
     .sort((a, b) => parseDate(b.dateActivated).getTime() - parseDate(a.dateActivated).getTime())
     .forEach((order) => {
-      const activated = parseDate(order.dateActivated);
-      const day = [activated.getFullYear(), activated.getMonth() + 1, activated.getDate()]
-        .map((part) => String(part).padStart(2, '0'))
-        .join('-');
+      const day = localDay(parseDate(order.dateActivated));
       days.set(day, [...(days.get(day) ?? []), order]);
     });
   return [...days].map(([day, dayOrders]) => ({ day, orders: dayOrders }));
@@ -116,7 +134,9 @@ const labOrderRepresentation =
 
 /**
  * All of the patient's orders, every page of them. The server returns orders oldest first, 50 to a page by
- * default, so reading only the first page would leave out the latest results.
+ * default, so reading only the first page would leave out the latest results. Every page is fetched again
+ * when the bar opens again, not only the first, so a result completed since, which may be on a later page,
+ * isn't missed.
  */
 function usePatientOrdersForPrinting(patientUuid: string | null) {
   return useOpenmrsFetchAll<Order>(
@@ -124,6 +144,7 @@ function usePatientOrdersForPrinting(patientUuid: string | null) {
       ? `${restBaseUrl}/order?patient=${patientUuid}&careSetting=${careSettingUuid}&status=any` +
           `&excludeDiscontinueOrders=true&limit=100&v=${labOrderRepresentation}`
       : null,
+    { swrInfiniteConfig: { revalidateAll: true } },
   );
 }
 
@@ -134,7 +155,8 @@ function usePatientOrdersForPrinting(patientUuid: string | null) {
  * tests, and prints only when they press Print. It never prints by itself.
  *
  * `/print` alone offers the latest day with results, if any; naming lab results lists the latest few days,
- * or says there are none; other words narrow the tests by name ("/print lab haemoglobin").
+ * or says there are none; "latest" or "today" keeps the newest day or today's; other words narrow the tests
+ * by name ("/print lab haemoglobin"). Each row is dated by the day the tests were ordered, and says so.
  */
 const PrintLabResultsOmnibarProvider: React.FC<OmnibarProviderProps> = ({ query, context, report }) => {
   const { t } = useTranslation();
@@ -175,20 +197,23 @@ const PrintLabResultsOmnibarProvider: React.FC<OmnibarProviderProps> = ({ query,
         ? t('omnibarAndMoreTests', '{{names}} and {{count}} more', { names, count: more, interpolation: plainText })
         : names;
     };
-    const days = completedLabDays(orders)
+    // The dialog prints the patient named on the orders, so only this patient's orders are offered
+    const patientOrders = (orders ?? []).filter((order) => order.patient?.uuid === patientUuid);
+    const today = localDay(new Date());
+    const days = completedLabDays(patientOrders)
       .map(({ day, orders: dayOrders }) => ({
         day,
         orders: dayOrders.filter((order) => testMatches(order, request.testWords)),
       }))
-      .filter(({ orders: dayOrders }) => dayOrders.length > 0);
+      .filter(({ day, orders: dayOrders }) => dayOrders.length > 0 && (request.when !== 'today' || day === today));
     const resultsPage = { type: 'navigate' as const, to: `\${openmrsSpaBase}/patient/${patientUuid}/chart/results` };
-    // Naming lab results or a test lists several days; "/print" alone offers the latest
-    const listsDays = request.namesLabs || request.testWords.length > 0;
+    // Naming lab results or a test lists several days; "/print" alone, or "latest", offers the newest
+    const listsDays = (request.namesLabs || request.testWords.length > 0) && request.when !== 'latest';
     const shown = days.slice(0, listsDays ? maxDayRows : 1);
     const results: Array<OmnibarResult> = shown.map(({ day, orders: dayOrders }) => ({
       id: `lab-results:${day}`,
       title: t('omnibarPrintLabResults', 'Print lab results'),
-      subtitle: t('omnibarLabResultsDaySubtitle', '{{date}} · {{tests}}', {
+      subtitle: t('omnibarLabResultsOrderedSubtitle', 'Ordered {{date}} · {{tests}}', {
         date: formatDate(parseDate(dayOrders[0].dateActivated), { time: false }),
         tests: testList(dayOrders),
         interpolation: plainText,
@@ -209,7 +234,9 @@ const PrintLabResultsOmnibarProvider: React.FC<OmnibarProviderProps> = ({ query,
         id: 'no-lab-results',
         title: term
           ? t('omnibarNoLabResultsMatch', 'No lab results match "{{term}}"', { term, interpolation: plainText })
-          : t('omnibarNoLabResultsToPrint', 'No lab results to print'),
+          : request.when === 'today'
+            ? t('omnibarNoLabResultsToday', 'No lab results from today to print')
+            : t('omnibarNoLabResultsToPrint', 'No lab results to print'),
         subtitle: t('omnibarOpenResultsPage', 'Open the Results page'),
         target: resultsPage,
       });

@@ -77,7 +77,7 @@
       "label": "Print"
     }
   },
-  "omnibarLabResultsDaySubtitle": "{{date}} · {{tests}}",
+  "omnibarLabResultsOrderedSubtitle": "Ordered {{date}} · {{tests}}",
   "omnibarLabStatusException": "Exception",
   "omnibarLabStatusInProgress": "In progress",
   "omnibarLabStatusNotReceived": "Not yet received",
@@ -86,6 +86,7 @@
   "omnibarMoreLabResultDays_one": "{{count}} more day on the Results page",
   "omnibarMoreLabResultDays_other": "{{count}} more days on the Results page",
   "omnibarNoLabResultsMatch": "No lab results match \"{{term}}\"",
+  "omnibarNoLabResultsToday": "No lab results from today to print",
   "omnibarNoLabResultsToPrint": "No lab results to print",
   "omnibarNoPendingLabs": "No pending lab orders",
   "omnibarOpenOrdersPage": "Open the Orders page",
@@ -149,6 +150,7 @@
   "removeFromBasket": "Remove from basket",
   "removeFromPinnedOrders": "Remove from my pinned orders",
   "result": "Result",
+  "resultCouldNotLoad": "{{test}}: this result couldn’t be loaded",
   "returnToOrderBasket": "Return to order basket",
   "saveAndClose": "Save and close",
   "saveDrugOrderFailed": "Error ordering {{orderName}}",
